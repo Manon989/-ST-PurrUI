@@ -1,7 +1,7 @@
 let active=null;
 function mount(kind=''){
  if(active)active.close(false);
- const overlay=document.createElement('div');overlay.className='pui-overlay '+kind;
+ const overlay=document.createElement('dialog');overlay.className='pui-overlay '+kind;overlay.setAttribute('aria-label',kind?'确认操作':'选择选项');
  const color=getComputedStyle(document.body).getPropertyValue('--SmartThemeBodyColor').trim();
  const probe=document.createElement('span');probe.style.color=color||getComputedStyle(document.body).color;document.body.append(probe);
  const rgb=getComputedStyle(probe).color.match(/[\d.]+/g)?.map(Number)||[0,0,0];probe.remove();
@@ -10,17 +10,18 @@ function mount(kind=''){
  overlay.style.setProperty('--pui-surface',dark?'#242426':'#f2f2f7');
  overlay.style.setProperty('--pui-row',dark?'#343436':'#fff');
  document.body.append(overlay);
+ try{overlay.showModal();}catch(e){overlay.setAttribute('open','');}
  return overlay;
 }
 function button(label,cls,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',fn);return b;}
 function session(overlay,done,previous){
- let closed=false;
- function close(value){if(closed)return;closed=true;document.removeEventListener('keydown',key,true);overlay.remove();if(active?.close===close)active=null;previous?.focus?.({preventScroll:true});done?.(value);}
+ let closed=false;const openedAt=performance.now();
+ function close(value){if(closed)return;closed=true;document.removeEventListener('keydown',key,true);if(overlay.open)overlay.close();overlay.remove();if(active?.close===close)active=null;previous?.focus?.({preventScroll:true});done?.(value);}
  function key(e){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close(false);}}
- document.addEventListener('keydown',key,true);overlay.addEventListener('click',e=>{if(e.target===overlay)close(false);});active={close};return close;
+ document.addEventListener('keydown',key,true);overlay.addEventListener('cancel',e=>{e.preventDefault();close(false);});overlay.addEventListener('click',e=>{if(e.target===overlay&&performance.now()-openedAt>350)close(false);});active={close};return close;
 }
 function picker(select){
- const overlay=mount();const close=session(overlay,null,select);
+ const overlay=mount();const close=session(overlay,null,null);
  const panel=document.createElement('section');panel.className='pui-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','选择选项');
  const handle=document.createElement('div');handle.className='pui-handle';
  const head=document.createElement('div');head.className='pui-heading';const title=document.createElement('span');title.textContent='选择选项';head.append(title,button('取消','pui-action',()=>close(false)));
@@ -28,7 +29,7 @@ function picker(select){
  const list=document.createElement('div');list.className='pui-list';
  const options=Array.from(select.options);let rows=[];
  for(const option of options){
- if(option.hidden||option.parentElement?.hidden)continue;
+ if(option.hidden||(option.parentElement?.tagName==='OPTGROUP'&&option.parentElement.hidden))continue;
  const row=button('','pui-option',()=>{if(!select.isConnected||option.closest('select')!==select||select.disabled||option.disabled||option.parentElement?.disabled){close(false);return;}const changed=select.selectedIndex!==option.index;select.selectedIndex=option.index;close(true);if(changed){select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));}});
  const label=document.createElement('span');label.textContent=option.label||option.text;
  const check=document.createElement('span');check.className='pui-check';check.textContent=option.selected?'✓':'';
@@ -39,10 +40,16 @@ function picker(select){
  search.addEventListener('input',render);panel.append(handle,head);if(rows.length>8)panel.append(search);panel.append(list);overlay.append(panel);render();requestAnimationFrame(()=>list.querySelector('.pui-check:not(:empty)')?.parentElement?.scrollIntoView({block:'nearest'}));
 }
 function eligible(s){return s instanceof HTMLSelectElement&&!s.disabled&&!s.multiple&&s.size<=1&&!s.classList.contains('select2-hidden-accessible')&&!s.closest('.select2-container,.pui-overlay')&&!s.hasAttribute('data-purr-ui-native');}
-document.addEventListener('pointerdown',e=>{const s=e.target.closest?.('select');if(!eligible(s)||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();picker(s);},true);
-document.addEventListener('click',e=>{const s=e.target.closest?.('select');if(!eligible(s))return;e.preventDefault();e.stopImmediatePropagation();if(!active)picker(s);},true);
-document.addEventListener('keydown',e=>{if(!eligible(e.target)||!['Enter',' ','ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();picker(e.target);},true);
+let pending=null;
+function openPicker(s){if(active||!eligible(s)||!s.isConnected)return;try{picker(s);}catch(err){console.error('[Purr UI] picker failed',err);active?.close(false);s.setAttribute('data-purr-ui-native','');try{s.showPicker();}catch{}}}
+document.addEventListener('pointerdown',e=>{const s=e.target.closest?.('select');if(!eligible(s)||e.button!==0)return;pending={s,id:e.pointerId,x:e.clientX,y:e.clientY};e.preventDefault();}, {capture:true,passive:false});
+document.addEventListener('mousedown',e=>{if(eligible(e.target.closest?.('select')))e.preventDefault();},{capture:true,passive:false});
+document.addEventListener('pointercancel',()=>{pending=null;},true);
+document.addEventListener('pointerup',e=>{const p=pending;pending=null;if(!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>15)return;e.preventDefault();setTimeout(()=>openPicker(p.s),0);},{capture:true,passive:false});
+document.addEventListener('click',e=>{const s=e.target.closest?.('select');if(!eligible(s))return;e.preventDefault();e.stopImmediatePropagation();openPicker(s);},true);
+document.addEventListener('keydown',e=>{if(!eligible(e.target)||!['Enter',' ','ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();openPicker(e.target);},true);
 function confirmDialog(message,{title='确认操作',confirmText='确定',cancelText='取消',danger=false}={}){
  return new Promise(resolve=>{const overlay=mount('pui-confirm');const close=session(overlay,resolve,document.activeElement);const alert=document.createElement('section');alert.className='pui-alert';alert.setAttribute('role','alertdialog');alert.setAttribute('aria-modal','true');alert.setAttribute('aria-label',title);const body=document.createElement('div');body.className='pui-message';const heading=document.createElement('strong');heading.textContent=title;const text=document.createElement('div');text.textContent=String(message);body.append(heading,text);const actions=document.createElement('div');actions.className='pui-actions';actions.append(button(cancelText,'',()=>close(false)),button(confirmText,danger?'pui-danger':'',()=>close(true)));alert.append(body,actions);overlay.append(alert);});
 }
-window.PurrUI={confirm:confirmDialog};
+window.PurrUI={confirm:confirmDialog,version:'0.1.1'};
+console.info('[Purr UI] 0.1.1 loaded');
