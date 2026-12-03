@@ -2,7 +2,6 @@ import { getRequestHeaders } from '../../../../script.js';
 import { power_user } from '../../../power-user.js';
 let active=null;
 let deletingThemes=false;
-try{const summary=sessionStorage.getItem('purr-ui-theme-result');if(summary){sessionStorage.removeItem('purr-ui-theme-result');jQuery(()=>toastr.info(summary));}}catch{}
 function mount(kind=''){
  if(active)active.close(false);
  const overlay=document.createElement('dialog');overlay.className='pui-overlay '+kind;overlay.setAttribute('aria-label',kind?'确认操作':'选择选项');
@@ -33,7 +32,7 @@ function picker(select,restore=null){
  const list=document.createElement('div');list.className='pui-list';
  const options=Array.from(select.options);let rows=[];
  const isTheme=select.id==='themes';
- let selecting=isTheme&&!!restore;
+ let selecting=isTheme&&!!restore&&(restore.selecting!==false);
  const picked=new Set(restore?.picked||[]);
  if(restore)search.value=restore.query||'';
  const protectedTheme=option=>option.selected||option.value===select.value||option.value===power_user.theme||!option.value||option.disabled||!!option.parentElement?.disabled;
@@ -47,16 +46,21 @@ function picker(select,restore=null){
  const previous={picked:names,query:search.value};
  close(false);deletingThemes=true;
  try{
- const ok=await confirmDialog('永久删除 '+names.length+' 个美化主题？此操作无法撤销，成功删除后将自动刷新酒馆。请确保聊天已保存。',{title:'删除美化主题',confirmText:'删除',danger:true});
+ const ok=await confirmDialog('永久删除 '+names.length+' 个美化主题？此操作无法撤销。',{title:'删除美化主题',confirmText:'删除',danger:true});
  if(!ok){picker(select,previous);return;}
- let success=0,fail=0;
+ let success=0;const failed=[];
  for(const name of names){
- if(name===power_user.theme||name===select.value||!select.isConnected){fail++;continue;}
- try{const res=await fetch('/api/themes/delete',{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({name})});if(!res.ok)throw Error(res.status);success++;}catch(err){console.error('[Purr UI] theme delete failed',err);fail++;}
+ if(name===power_user.theme||name===select.value||!select.isConnected){failed.push(name);continue;}
+ try{
+ const res=await fetch('/api/themes/delete',{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({name})});
+ if(!res.ok)throw Error(res.status);
+ for(const option of Array.from(select.options)){if(option.value===name&&!option.selected)option.remove();}
+ success++;
+ }catch(err){console.error('[Purr UI] theme delete failed',err);failed.push(name);}
  }
- const summary='主题删除成功 '+success+' 个，失败 '+fail+' 个';
- if(success){try{sessionStorage.setItem('purr-ui-theme-result',summary);}catch{}location.reload();}
- else{toastr.warning(summary);picker(select,previous);}
+ const summary='主题删除成功 '+success+' 个，失败 '+failed.length+' 个';
+ if(failed.length)toastr.warning(summary);else toastr.success(summary);
+ if(select.isConnected&&!active)picker(select,{picked:failed,query:previous.query,selecting:failed.length>0});
  }finally{deletingThemes=false;}
  });
  controls.append(manage,all,remove);
@@ -90,5 +94,5 @@ document.addEventListener('keydown',e=>{if(!eligible(e.target)||!['Enter',' ','A
 function confirmDialog(message,{title='确认操作',confirmText='确定',cancelText='取消',danger=false}={}){
  return new Promise(resolve=>{const overlay=mount('pui-confirm');const close=session(overlay,resolve,document.activeElement);const alert=document.createElement('section');alert.className='pui-alert';alert.setAttribute('role','alertdialog');alert.setAttribute('aria-modal','true');alert.setAttribute('aria-label',title);const body=document.createElement('div');body.className='pui-message';const heading=document.createElement('strong');heading.textContent=title;const text=document.createElement('div');text.textContent=String(message);body.append(heading,text);const actions=document.createElement('div');actions.className='pui-actions';actions.append(button(cancelText,'',()=>close(false)),button(confirmText,danger?'pui-danger':'',()=>close(true)));alert.append(body,actions);overlay.append(alert);});
 }
-window.PurrUI={confirm:confirmDialog,version:'0.1.2'};
-console.info('[Purr UI] 0.1.2 loaded');
+window.PurrUI={confirm:confirmDialog,version:'0.1.3'};
+console.info('[Purr UI] 0.1.3 loaded');
