@@ -1,5 +1,6 @@
 import { getRequestHeaders } from '../../../../script.js';
-import { power_user } from '../../../power-user.js';
+import * as powerUserModule from '../../../power-user.js';
+const { power_user } = powerUserModule;
 let active=null;
 let deletingThemes=false;
 function mount(kind=''){
@@ -54,6 +55,7 @@ function picker(select,restore=null){
  try{
  const res=await fetch('/api/themes/delete',{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({name})});
  if(!res.ok)throw Error(res.status);
+ if(typeof powerUserModule.purrForgetDeletedTheme==='function'){try{powerUserModule.purrForgetDeletedTheme(name);}catch(err){console.warn('[Purr UI] theme cache sync failed',err);}}
  for(const option of Array.from(select.options)){if(option.value===name&&!option.selected)option.remove();}
  success++;
  }catch(err){console.error('[Purr UI] theme delete failed',err);failed.push(name);}
@@ -94,5 +96,5 @@ document.addEventListener('keydown',e=>{if(!eligible(e.target)||!['Enter',' ','A
 function confirmDialog(message,{title='确认操作',confirmText='确定',cancelText='取消',danger=false}={}){
  return new Promise(resolve=>{const overlay=mount('pui-confirm');const close=session(overlay,resolve,document.activeElement);const alert=document.createElement('section');alert.className='pui-alert';alert.setAttribute('role','alertdialog');alert.setAttribute('aria-modal','true');alert.setAttribute('aria-label',title);const body=document.createElement('div');body.className='pui-message';const heading=document.createElement('strong');heading.textContent=title;const text=document.createElement('div');text.textContent=String(message);body.append(heading,text);const actions=document.createElement('div');actions.className='pui-actions';actions.append(button(cancelText,'',()=>close(false)),button(confirmText,danger?'pui-danger':'',()=>close(true)));alert.append(body,actions);overlay.append(alert);});
 }
-window.PurrUI={confirm:confirmDialog,version:'0.1.3'};
-console.info('[Purr UI] 0.1.3 loaded');
+window.PurrUI={confirm:confirmDialog,version:'0.1.4'};
+console.info('[Purr UI] 0.1.4 loaded');
