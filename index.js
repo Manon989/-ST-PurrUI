@@ -1,0 +1,48 @@
+let active=null;
+function mount(kind=''){
+ if(active)active.close(false);
+ const overlay=document.createElement('div');overlay.className='pui-overlay '+kind;
+ const color=getComputedStyle(document.body).getPropertyValue('--SmartThemeBodyColor').trim();
+ const probe=document.createElement('span');probe.style.color=color||getComputedStyle(document.body).color;document.body.append(probe);
+ const rgb=getComputedStyle(probe).color.match(/[\d.]+/g)?.map(Number)||[0,0,0];probe.remove();
+ const dark=(rgb[0]*.299+rgb[1]*.587+rgb[2]*.114)>145;
+ overlay.style.color=dark?'#f5f5f7':'#222';
+ overlay.style.setProperty('--pui-surface',dark?'#242426':'#f2f2f7');
+ overlay.style.setProperty('--pui-row',dark?'#343436':'#fff');
+ document.body.append(overlay);
+ return overlay;
+}
+function button(label,cls,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',fn);return b;}
+function session(overlay,done,previous){
+ let closed=false;
+ function close(value){if(closed)return;closed=true;document.removeEventListener('keydown',key,true);overlay.remove();if(active?.close===close)active=null;previous?.focus?.({preventScroll:true});done?.(value);}
+ function key(e){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close(false);}}
+ document.addEventListener('keydown',key,true);overlay.addEventListener('click',e=>{if(e.target===overlay)close(false);});active={close};return close;
+}
+function picker(select){
+ const overlay=mount();const close=session(overlay,null,select);
+ const panel=document.createElement('section');panel.className='pui-panel';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','选择选项');
+ const handle=document.createElement('div');handle.className='pui-handle';
+ const head=document.createElement('div');head.className='pui-heading';const title=document.createElement('span');title.textContent='选择选项';head.append(title,button('取消','pui-action',()=>close(false)));
+ const search=document.createElement('input');search.type='search';search.className='pui-search';search.placeholder='搜索';search.setAttribute('aria-label','搜索选项');
+ const list=document.createElement('div');list.className='pui-list';
+ const options=Array.from(select.options);let rows=[];
+ for(const option of options){
+ if(option.hidden||option.parentElement?.hidden)continue;
+ const row=button('','pui-option',()=>{if(!select.isConnected||option.closest('select')!==select||select.disabled||option.disabled||option.parentElement?.disabled){close(false);return;}const changed=select.selectedIndex!==option.index;select.selectedIndex=option.index;close(true);if(changed){select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));}});
+ const label=document.createElement('span');label.textContent=option.label||option.text;
+ const check=document.createElement('span');check.className='pui-check';check.textContent=option.selected?'✓':'';
+ row.append(label,check);row.disabled=option.disabled||!!option.parentElement?.disabled;
+ rows.push({row,text:(option.label||option.text).toLowerCase(),group:option.parentElement?.tagName==='OPTGROUP'?option.parentElement:null});
+ }
+ function render(){list.replaceChildren();let last=null;const q=search.value.trim().toLowerCase();for(const item of rows){if(!item.text.includes(q))continue;if(item.group&&item.group!==last){const g=document.createElement('div');g.className='pui-group';g.textContent=item.group.label;list.append(g);}last=item.group;list.append(item.row);}if(!list.childElementCount){const empty=document.createElement('div');empty.className='pui-group';empty.textContent='没有匹配选项';list.append(empty);}}
+ search.addEventListener('input',render);panel.append(handle,head);if(rows.length>8)panel.append(search);panel.append(list);overlay.append(panel);render();requestAnimationFrame(()=>list.querySelector('.pui-check:not(:empty)')?.parentElement?.scrollIntoView({block:'nearest'}));
+}
+function eligible(s){return s instanceof HTMLSelectElement&&!s.disabled&&!s.multiple&&s.size<=1&&!s.classList.contains('select2-hidden-accessible')&&!s.closest('.select2-container,.pui-overlay')&&!s.hasAttribute('data-purr-ui-native');}
+document.addEventListener('pointerdown',e=>{const s=e.target.closest?.('select');if(!eligible(s)||e.button!==0)return;e.preventDefault();e.stopImmediatePropagation();picker(s);},true);
+document.addEventListener('click',e=>{const s=e.target.closest?.('select');if(!eligible(s))return;e.preventDefault();e.stopImmediatePropagation();if(!active)picker(s);},true);
+document.addEventListener('keydown',e=>{if(!eligible(e.target)||!['Enter',' ','ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();e.stopImmediatePropagation();picker(e.target);},true);
+function confirmDialog(message,{title='确认操作',confirmText='确定',cancelText='取消',danger=false}={}){
+ return new Promise(resolve=>{const overlay=mount('pui-confirm');const close=session(overlay,resolve,document.activeElement);const alert=document.createElement('section');alert.className='pui-alert';alert.setAttribute('role','alertdialog');alert.setAttribute('aria-modal','true');alert.setAttribute('aria-label',title);const body=document.createElement('div');body.className='pui-message';const heading=document.createElement('strong');heading.textContent=title;const text=document.createElement('div');text.textContent=String(message);body.append(heading,text);const actions=document.createElement('div');actions.className='pui-actions';actions.append(button(cancelText,'',()=>close(false)),button(confirmText,danger?'pui-danger':'',()=>close(true)));alert.append(body,actions);overlay.append(alert);});
+}
+window.PurrUI={confirm:confirmDialog};
